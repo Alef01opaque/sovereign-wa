@@ -1,0 +1,117 @@
+name: Headless Sovereign APK Build
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+env:
+  SOURCE_DATE_EPOCH: 1704067200
+  TZ: UTC
+  LC_ALL: C
+
+jobs:
+  build:
+    name: Build & Sign Sovereign WA Release APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK & NDK r27
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK r27
+        run: |
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - name: Set up Rust & aarch64 NDK Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Cross-Compile Native Rust Core (wa-core)
+        working-directory: wa-core
+        run: |
+          cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
+
+      - name: Audit Native Shared Objects for Host Path Leaks
+        run: |
+          echo "Scanning compiled .so libraries for host machine leaks..."
+          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "Users|edmondwebb|home/runner"; then
+            echo "ERROR: Path leakage detected in native binary!"
+            exit 1
+          else
+            echo "SUCCESS: Zero host path leakage detected in native library."
+          fi
+
+      - name: Grant Execute Permissions for Gradle
+        run: chmod +x android/gradlew || true
+
+      - name: Assemble Release APK
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Generate Anonymous Keystore (Ghost Engineer Spec)
+        run: |
+          keytool -genkeypair \
+            -alias "release" \
+            -keyalg RSA \
+            -keysize 4096 \
+            -sigalg SHA256withRSA \
+            -dname "CN=Anonymous, OU=Release, O=Sovereign, C=ZZ" \
+            -validity 10000 \
+            -startdate "2024/01/01 00:00:00" \
+            -storetype PKCS12 \
+            -keystore release.keystore \
+            -storepass "sovereign_pass" \
+            -keypass "sovereign_pass"
+
+      - name: Align and Sign APK (Scheme v2 & v3 Only)
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d ${ANDROID_SDK_ROOT}/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          
+          echo "Aligning APK..."
+          ${BUILD_TOOLS_DIR}/zipalign -v -p 4 "${UNSIGNED_APK}" sovereign-wa-aligned.apk
+          
+          echo "Signing APK with Scheme v2 and v3..."
+          ${BUILD_TOOLS_DIR}/apksigner sign \
+            --ks release.keystore \
+            --ks-key-alias release \
+            --ks-pass pass:"sovereign_pass" \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out sovereign-wa-release.apk \
+            sovereign-wa-aligned.apk
+
+          echo "Verifying APK Signature..."
+          ${BUILD_TOOLS_DIR}/apksigner verify --verbose sovereign-wa-release.apk
+
+          echo "Calculating SHA-256 Checksum..."
+          sha256sum sovereign-wa-release.apk > sovereign-wa-release.apk.sha256
+          cat sovereign-wa-release.apk.sha256
+
+      - name: Upload Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-wa-release-apk
+          path: |
+            sovereign-wa-release.apk
+            sovereign-wa-release.apk.sha256
+          if-no-files-found: error

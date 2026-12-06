@@ -1,0 +1,54 @@
+package org.sovereign.wa
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.runtime.*
+import org.sovereign.wa.ui.screens.ChatDetailScreen
+import org.sovereign.wa.ui.screens.ChatListScreen
+import org.sovereign.wa.ui.screens.PairingScreen
+import org.sovereign.wa.ui.theme.SovereignTheme
+import org.sovereign.wa.viewmodel.WhatsAppViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: WhatsAppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            SovereignTheme {
+                val isConnected by viewModel.isConnected.collectAsState()
+                val qrCode by viewModel.qrCode.collectAsState()
+                val chats by viewModel.chats.collectAsState()
+                val messagesMap by viewModel.messages.collectAsState()
+
+                var selectedChatJid by remember { mutableStateOf<String?>(null) }
+
+                if (!isConnected) {
+                    PairingScreen(
+                        qrCode = qrCode,
+                        onStartPairing = { viewModel.startPairing() }
+                    )
+                } else if (selectedChatJid != null) {
+                    val currentJid = selectedChatJid!!
+                    val chatMessages = messagesMap[currentJid] ?: emptyList()
+                    ChatDetailScreen(
+                        jid = currentJid,
+                        messages = chatMessages,
+                        onSendMessage = { text -> viewModel.sendMessage(currentJid, text) },
+                        onBack = { selectedChatJid = null }
+                    )
+                } else {
+                    ChatListScreen(
+                        chats = chats,
+                        onSelectChat = { jid -> selectedChatJid = jid },
+                        onNewChat = { jid -> selectedChatJid = jid }
+                    )
+                }
+            }
+        }
+    }
+}

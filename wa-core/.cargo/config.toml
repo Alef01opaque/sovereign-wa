@@ -1,0 +1,13 @@
+[build]
+rustflags = [
+    "--remap-path-prefix", "/Users/edmondwebb=/workspace",
+    "--remap-path-prefix", "/home/runner/work=/workspace",
+    "--remap-path-prefix", "=.",
+    "-C", "debuginfo=0",
+    "-C", "link-arg=-Wl,--build-id=none",
+    "-C", "link-arg=-Wl,-z,relro,-z,now"
+]
+
+[target.aarch64-linux-android]
+ar = "aarch64-linux-android-ar"
+linker = "aarch64-linux-android29-clang"
