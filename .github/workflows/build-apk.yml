@@ -14,6 +14,7 @@ env:
   LC_ALL: C
   ACTIONS_RUNNER_DEBUG: false
   ACTIONS_STEP_DEBUG: false
+  CARGO_BUILD_JOBS: 2
 
 jobs:
   build:

@@ -46,8 +46,8 @@ jni = { version = "0.21", default-features = false }
 [profile.release]
 strip = true
 debug = false
-lto = "fat"
+lto = "thin"
 opt-level = "z"
 panic = "abort"
-codegen-units = 1
+codegen-units = 4
 overflow-checks = false
