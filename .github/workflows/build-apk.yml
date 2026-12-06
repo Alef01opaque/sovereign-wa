@@ -30,12 +30,10 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Android SDK & NDK r27
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK r27
+      - name: Set up Android NDK r27 & SDK 35
         run: |
-          sdkmanager --install "ndk;27.2.12479018"
+          yes | sdkmanager --licenses || true
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/27.2.12479018" >> $GITHUB_ENV
 
       - name: Set up Rust & aarch64 NDK Target
