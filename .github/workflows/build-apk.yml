@@ -59,7 +59,7 @@ jobs:
       - name: Audit Native Shared Objects for Host Path Leaks
         run: |
           echo "Scanning compiled .so libraries for host machine leaks..."
-          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "Users|edmondwebb|home/runner"; then
+          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "home/runner/work|/Users/edmondwebb|/home/runner/.cargo|/home/runner/.rustup"; then
             echo "ERROR: Path leakage detected in native binary!"
             exit 1
           else

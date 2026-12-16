@@ -1,8 +1,11 @@
 [build]
 rustflags = [
     "--remap-path-prefix", "/Users/edmondwebb=/workspace",
+    "--remap-path-prefix", "/home/runner/work/sovereign-wa/sovereign-wa=/workspace",
     "--remap-path-prefix", "/home/runner/work=/workspace",
-    "--remap-path-prefix", "=.",
+    "--remap-path-prefix", "/home/runner/.cargo=/workspace",
+    "--remap-path-prefix", "/home/runner/.rustup=/workspace",
+    "--remap-path-prefix", "/workspace",
     "-C", "debuginfo=0",
     "-C", "link-arg=-Wl,--build-id=none",
     "-C", "link-arg=-Wl,-z,relro,-z,now"
