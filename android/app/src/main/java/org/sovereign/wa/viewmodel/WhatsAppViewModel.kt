@@ -123,6 +123,25 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
                 list.add(msg)
                 currentMap[fromJid] = list
                 _messages.value = currentMap
+
+                val chatsList = _chats.value.toMutableList()
+                val idx = chatsList.indexOfFirst { it.jid == fromJid }
+                val summary = ChatSummary(
+                    jid = fromJid,
+                    name = fromJid,
+                    lastMessage = msg.text,
+                    timestamp = msg.timestamp,
+                    unreadCount = (chatsList.getOrNull(idx)?.unreadCount ?: 0) + if (msg.isFromMe) 0 else 1
+                )
+                if (idx >= 0) {
+                    chatsList[idx] = summary
+                } else {
+                    chatsList.add(0, summary)
+                }
+                _chats.value = chatsList
+            } else if (obj.has("LoggedOut")) {
+                _isConnected.value = false
+                _qrCode.value = null
             }
         } catch (e: Exception) {
             e.printStackTrace()

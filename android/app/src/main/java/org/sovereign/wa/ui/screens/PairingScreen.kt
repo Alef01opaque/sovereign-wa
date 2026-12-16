@@ -1,5 +1,8 @@
 package org.sovereign.wa.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -9,15 +12,32 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import org.sovereign.wa.ui.theme.*
+
+private fun renderQrBitmap(code: String, size: Int = 600): Bitmap? = try {
+    val matrix = MultiFormatWriter().encode(code, BarcodeFormat.QR_CODE, size, size)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    for (x in 0 until size) {
+        for (y in 0 until size) {
+            bitmap.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+        }
+    }
+    bitmap
+} catch (e: Exception) {
+    null
+}
 
 @Composable
 fun PairingScreen(
@@ -71,16 +91,16 @@ fun PairingScreen(
                     .border(1.dp, SovereignBorder, RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (qrCode != null) {
+                val qrBitmap = remember(qrCode) { qrCode?.let { renderQrBitmap(it) } }
+                if (qrCode != null && qrBitmap != null) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCode,
-                            contentDescription = "QR Code",
-                            tint = Color.White,
-                            modifier = Modifier.size(180.dp)
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "Pairing QR code",
+                            modifier = Modifier.size(240.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(

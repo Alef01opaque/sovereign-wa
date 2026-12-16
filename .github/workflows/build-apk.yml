@@ -55,7 +55,7 @@ jobs:
       - name: Cross-Compile Native Rust Core (wa-core)
         working-directory: wa-core
         run: |
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C strip=symbols -C link-arg=-s --remap-path-prefix=/home/runner/.cargo=/workspace --remap-path-prefix=/home/runner/work=/workspace"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C strip=symbols -C link-arg=-s --remap-path-prefix=/home/runner/.cargo=/workspace --remap-path-prefix=/home/runner/work=/workspace --remap-path-prefix=/cargo/registry=/workspace"
           cargo clean
           cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
 
@@ -69,10 +69,20 @@ jobs:
             echo "SUCCESS: Native binary is fully stripped."
           fi
 
+      - name: Verify Protocol Engine Is Linked
+        run: |
+          echo "Checking that the WhatsApp protocol stack is actually linked..."
+          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -qE "wacore|noise|sqlite"; then
+            echo "SUCCESS: WhatsApp protocol engine present in native library."
+          else
+            echo "ERROR: Protocol engine missing from native library - build is a stub!"
+            exit 1
+          fi
+
       - name: Audit Native Shared Objects for Host Path Leaks
         run: |
           echo "Scanning compiled .so libraries for host machine leaks..."
-          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "home/runner/work|/Users/edmondwebb|/home/runner/.cargo|/home/runner/.rustup"; then
+          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "home/runner/work|/Users/edmondwebb|/home/runner/.cargo|/home/runner/.rustup|/cargo/registry"; then
             echo "ERROR: Path leakage detected in native binary!"
             exit 1
           else

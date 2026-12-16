@@ -1,4 +1,5 @@
 target/
+dist/
 *.keystore
 *.jks
 .gradle/
