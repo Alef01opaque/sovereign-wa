@@ -53,8 +53,18 @@ jobs:
       - name: Cross-Compile Native Rust Core (wa-core)
         working-directory: wa-core
         run: |
-          RUSTFLAGS="-C link-arg=-s -C strip=symbols -C panic=abort" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C strip=symbols -C link-arg=-s" \
           cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
+
+      - name: Verify Native Stripping
+        run: |
+          echo "Checking symbol table and DWARF paths in the built .so..."
+          if readelf -S android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -qE "\.debug_|\.symtab"; then
+            echo "ERROR: Symbol/debug sections remain in native binary!"
+            exit 1
+          else
+            echo "SUCCESS: Native binary is fully stripped."
+          fi
 
       - name: Audit Native Shared Objects for Host Path Leaks
         run: |
