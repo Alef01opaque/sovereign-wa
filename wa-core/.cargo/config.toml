@@ -5,6 +5,7 @@ rustflags = [
     "--remap-path-prefix", "/home/runner/work=/workspace",
     "--remap-path-prefix", "/home/runner/.cargo=/workspace",
     "--remap-path-prefix", "/home/runner/.rustup=/workspace",
+    "--remap-path-prefix", "/cargo/registry=/workspace",
     "-C", "strip=symbols",
     "-C", "debuginfo=0",
     "-C", "link-arg=-s",

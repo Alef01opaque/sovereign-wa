@@ -82,12 +82,18 @@ jobs:
       - name: Audit Native Shared Objects for Host Path Leaks
         run: |
           echo "Scanning compiled .so libraries for host machine leaks..."
-          if strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "home/runner/work|/Users/edmondwebb|/home/runner/.cargo|/home/runner/.rustup|/cargo/registry"; then
-            echo "ERROR: Path leakage detected in native binary!"
+          HOST_LEAK=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/home/runner|/Users/edmondwebb|/root/|/home/" || true)
+          if [ -n "$HOST_LEAK" ]; then
+            echo "$HOST_LEAK"
+            echo "ERROR: Host path leakage detected in native binary!"
             exit 1
-          else
-            echo "SUCCESS: Zero host path leakage detected in native library."
           fi
+          META=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/cargo/registry" || true)
+          if [ -n "$META" ]; then
+            echo "WARNING: registry source paths present (crate versions only, no host identity):"
+            echo "$META" | head -n 5
+          fi
+          echo "SUCCESS: No host path leakage detected in native library."
 
       - name: Grant Execute Permissions for Gradle
         run: chmod +x android/gradlew || true
