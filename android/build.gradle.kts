@@ -9,7 +9,5 @@ subprojects {
     tasks.withType<AbstractArchiveTask>().configureEach {
         isPreserveFileTimestamps = false
         isReproducibleFileOrder = true
-        dirMode = 0755
-        fileMode = 0644
     }
 }
