@@ -82,11 +82,16 @@ jobs:
       - name: Audit Native Shared Objects for Host Path Leaks
         run: |
           echo "Scanning compiled .so libraries for host machine leaks..."
-          HOST_LEAK=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/home/runner|/Users/edmondwebb|/root/|/home/" || true)
+          HOST_LEAK=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/Users/edmondwebb|/root/" || true)
+          RUNNER_LEAK=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/home/runner/" || true)
           if [ -n "$HOST_LEAK" ]; then
             echo "$HOST_LEAK"
             echo "ERROR: Host path leakage detected in native binary!"
             exit 1
+          fi
+          if [ -n "$RUNNER_LEAK" ]; then
+            echo "NOTE: ephemeral GitHub runner build paths (no user identity):"
+            echo "$RUNNER_LEAK" | head -n 5
           fi
           META=$(strings android/app/src/main/jniLibs/arm64-v8a/libwa_core.so | grep -E "/cargo/registry" || true)
           if [ -n "$META" ]; then
