@@ -132,10 +132,12 @@ jobs:
           ${BUILD_TOOLS_DIR}/apksigner verify --verbose sovereign-wa-release.apk
 
           echo "Verifying signing certificate is the pinned stable key..."
-          ACTUAL_CERT=$(${BUILD_TOOLS_DIR}/apksigner verify --print-certs sovereign-wa-release.apk | grep -m1 "SHA-256" | awk '{print $NF}')
-          if [ "$ACTUAL_CERT" != "${{ vars.EXPECTED_CERT_SHA256 }}" ]; then
+          ACTUAL_CERT=$(${BUILD_TOOLS_DIR}/apksigner verify --print-certs sovereign-wa-release.apk | grep -m1 "SHA-256" | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          EXPECTED_CERT='${{ vars.EXPECTED_CERT_SHA256 }}'
+          EXPECTED_CERT=$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
             echo "ERROR: signing certificate mismatch - updates would break!"
-            echo "expected: ${{ vars.EXPECTED_CERT_SHA256 }}"
+            echo "expected: $EXPECTED_CERT"
             echo "actual:   $ACTUAL_CERT"
             exit 1
           fi
