@@ -96,7 +96,7 @@ object StoreKeyManager {
         }
     }
 
-    private fun ByteArray.toHex(): String = buildString(length * 2) {
+    private fun ByteArray.toHex(): String = buildString(this.size * 2) {
         for (b in this@toHex) {
             append("%02x".format(b.toInt() and 0xff))
         }
