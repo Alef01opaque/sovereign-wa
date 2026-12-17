@@ -308,7 +308,32 @@ async fn run_engine_inner(
                     let ts = ctx.info.timestamp.as_millis().max(0) as u64;
                     let msg_id = ctx.info.id.to_string();
                     let from_me = ctx.info.source.is_from_me;
-                    let text = ctx.message.text_content().unwrap_or_default().to_string();
+                    let text = match ctx.message.text_content() {
+                        Some(t) if !t.trim().is_empty() => t.to_string(),
+                        _ => {
+                            if ctx.message.image_message.as_option().is_some() {
+                                "📷 [Photo]".to_string()
+                            } else if ctx.message.video_message.as_option().is_some() {
+                                "🎥 [Video]".to_string()
+                            } else if let Some(audio) = ctx.message.audio_message.as_option() {
+                                if audio.ptt.unwrap_or(false) {
+                                    let sec = audio.seconds.unwrap_or(0);
+                                    if sec > 0 { format!("🎙️ [Voice Note: {sec}s]") } else { "🎙️ [Voice Note]".to_string() }
+                                } else {
+                                    "🎵 [Audio]".to_string()
+                                }
+                            } else if let Some(doc) = ctx.message.document_message.as_option() {
+                                let name = doc.file_name.as_deref().unwrap_or_default();
+                                if name.is_empty() { "📄 [Document]".to_string() } else { format!("📄 [Document: {name}]") }
+                            } else if ctx.message.location_message.as_option().is_some() || ctx.message.live_location_message.as_option().is_some() {
+                                "📍 [Location]".to_string()
+                            } else if ctx.message.contact_message.as_option().is_some() || ctx.message.contacts_array_message.as_option().is_some() {
+                                "👤 [Contact Card]".to_string()
+                            } else {
+                                String::new()
+                            }
+                        }
+                    };
                     let _ = store::record_message(&jid, &msg_id, ts as i64, from_me, &text);
                     let _ = tx
                         .send(EngineEvent::Message {

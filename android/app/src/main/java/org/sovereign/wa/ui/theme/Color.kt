@@ -2,11 +2,12 @@ package org.sovereign.wa.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val SovereignGreen = Color(0xFF00A884)
-val SovereignDarkBackground = Color(0xFF111B21)
-val SovereignDarkSurface = Color(0xFF202C33)
-val SovereignTextPrimary = Color(0xFFE9EDEF)
-val SovereignTextSecondary = Color(0xFF8696A0)
-val SovereignOutgoingBubble = Color(0xFF005C4B)
-val SovereignIncomingBubble = Color(0xFF202C33)
-val SovereignBorder = Color(0xFF2A3942)
+// Obsidian & Luminous Emerald Luxury Sovereign Palette (Recommended by @ui-ux-designer)
+val SovereignGreen = Color(0xFF10B981) // Luminous Emerald
+val SovereignDarkBackground = Color(0xFF08090A) // Deep Obsidian Void
+val SovereignDarkSurface = Color(0xFF111318) // Elevated Surface
+val SovereignTextPrimary = Color(0xFFF8FAFC) // Pure Crisp White
+val SovereignTextSecondary = Color(0xFF94A3B8) // Muted Slate
+val SovereignOutgoingBubble = Color(0xFF182234) // Slate Sapphire
+val SovereignIncomingBubble = Color(0xFF13161C) // Subtle Dark Card
+val SovereignBorder = Color(0x1FFFFFFF) // 12% Translucent White Micron Border

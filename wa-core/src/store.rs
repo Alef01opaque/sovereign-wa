@@ -391,13 +391,37 @@ fn extract_text(info: &waproto::whatsapp::WebMessageInfo) -> String {
         return extended.text.clone().unwrap_or_default();
     }
     if let Some(image) = message.image_message.as_option() {
-        return image.caption.clone().unwrap_or_default();
+        let cap = image.caption.clone().unwrap_or_default();
+        return if cap.is_empty() { "📷 [Photo]".to_string() } else { format!("📷 [Photo]: {cap}") };
     }
     if let Some(video) = message.video_message.as_option() {
-        return video.caption.clone().unwrap_or_default();
+        let cap = video.caption.clone().unwrap_or_default();
+        return if cap.is_empty() { "🎥 [Video]".to_string() } else { format!("🎥 [Video]: {cap}") };
+    }
+    if let Some(audio) = message.audio_message.as_option() {
+        let is_ptt = audio.ptt.unwrap_or(false);
+        let sec = audio.seconds.unwrap_or(0);
+        return if is_ptt {
+            if sec > 0 { format!("🎙️ [Voice Note: {sec}s]") } else { "🎙️ [Voice Note]".to_string() }
+        } else {
+            "🎵 [Audio]".to_string()
+        };
     }
     if let Some(document) = message.document_message.as_option() {
-        return document.caption.clone().unwrap_or_default();
+        let name = document.file_name.clone().unwrap_or_default();
+        let cap = document.caption.clone().unwrap_or_default();
+        return match (name.is_empty(), cap.is_empty()) {
+            (true, true) => "📄 [Document]".to_string(),
+            (false, true) => format!("📄 [Document: {name}]"),
+            (true, false) => format!("📄 [Document: {cap}]"),
+            (false, false) => format!("📄 [Document: {name} - {cap}]"),
+        };
+    }
+    if message.contact_message.as_option().is_some() || message.contacts_array_message.as_option().is_some() {
+        return "👤 [Contact Card]".to_string();
+    }
+    if message.location_message.as_option().is_some() || message.live_location_message.as_option().is_some() {
+        return "📍 [Location]".to_string();
     }
     String::new()
 }
