@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
             SovereignTheme {
                 val isConnected by viewModel.isConnected.collectAsState()
                 val qrCode by viewModel.qrCode.collectAsState()
+                val pairCode by viewModel.pairCode.collectAsState()
                 val chats by viewModel.chats.collectAsState()
                 val messagesMap by viewModel.messages.collectAsState()
 
@@ -30,7 +31,9 @@ class MainActivity : ComponentActivity() {
                 if (!isConnected) {
                     PairingScreen(
                         qrCode = qrCode,
-                        onStartPairing = { viewModel.startPairing() }
+                        pairCode = pairCode,
+                        onStartPairing = { viewModel.startPairing() },
+                        onStartPairingCode = { phone -> viewModel.startPairingCode(phone) }
                     )
                 } else if (selectedChatJid != null) {
                     val currentJid = selectedChatJid!!

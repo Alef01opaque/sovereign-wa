@@ -39,6 +39,9 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
     private val _qrCode = MutableStateFlow<String?>(null)
     val qrCode: StateFlow<String?> = _qrCode.asStateFlow()
 
+    private val _pairCode = MutableStateFlow<String?>(null)
+    val pairCode: StateFlow<String?> = _pairCode.asStateFlow()
+
     private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
     val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
 
@@ -79,6 +82,15 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun startPairingCode(phoneNumber: String) {
+        if (phoneNumber.filter { it.isDigit() }.length < 8) return
+        viewModelScope.launch {
+            val dbPath = "${getApplication<Application>().filesDir.absolutePath}/sovereign_wa.db"
+            _pairCode.value = null
+            NativeBridge.startPairingCode(dbPath, phoneNumber)
+        }
+    }
+
     fun sendMessage(jid: String, text: String) {
         if (text.isBlank()) return
         viewModelScope.launch {
@@ -103,9 +115,14 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
             val obj = JSONObject(jsonStr)
             if (obj.has("QrCodeAvailable")) {
                 _qrCode.value = obj.getString("QrCodeAvailable")
+                _pairCode.value = null
+            } else if (obj.has("PairCodeAvailable")) {
+                _pairCode.value = obj.getString("PairCodeAvailable")
+                _qrCode.value = null
             } else if (obj.has("PairSuccess")) {
                 _isConnected.value = true
                 _qrCode.value = null
+                _pairCode.value = null
             } else if (obj.has("ConnectionStateChanged")) {
                 val state = obj.getJSONObject("ConnectionStateChanged")
                 _isConnected.value = state.getBoolean("is_connected")
@@ -142,6 +159,7 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
             } else if (obj.has("LoggedOut")) {
                 _isConnected.value = false
                 _qrCode.value = null
+                _pairCode.value = null
             }
         } catch (e: Exception) {
             e.printStackTrace()

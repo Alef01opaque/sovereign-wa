@@ -42,6 +42,31 @@ pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeStartPai
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeStartPairingCode(
+    mut env: JNIEnv,
+    _class: JClass,
+    db_path: JString,
+    phone_number: JString,
+) -> jboolean {
+    let db_path_str: String = match env.get_string(&db_path) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+    let phone_str: String = match env.get_string(&phone_number) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+
+    match engine::start_pair_code(db_path_str, phone_str) {
+        Ok(()) => JNI_TRUE,
+        Err(e) => {
+            log_error(e.as_str());
+            JNI_FALSE
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeSendMessage(
     mut env: JNIEnv,
     _class: JClass,

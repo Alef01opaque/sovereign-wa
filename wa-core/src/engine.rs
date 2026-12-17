@@ -7,11 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc;
+use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 
 #[derive(Debug)]
 pub enum EngineEvent {
     Qr(String),
+    PairCode(String),
     Connected,
     Message {
         id: String,
@@ -60,12 +62,17 @@ pub fn init() -> Result<(), String> {
     Ok(())
 }
 
-pub fn start(db_path: String) -> Result<(), String> {
+pub enum LinkMode {
+    Qr,
+    PairCode(String),
+}
+
+fn spawn_engine(db_path: String, mode: LinkMode) -> Result<(), String> {
     let rt = RUNTIME.get().ok_or("runtime not initialized")?;
 
     if RUNNING.swap(true, Ordering::SeqCst) {
         // Restart requested: stop the previous session and rebuild it so a
-        // fresh pairing QR is issued when the stored session is gone.
+        // fresh pairing payload is issued when the stored session is gone.
         if let Some(cell) = HANDLE.get() {
             if let Ok(guard) = cell.lock() {
                 if let Some(handle) = guard.as_ref() {
@@ -82,7 +89,7 @@ pub fn start(db_path: String) -> Result<(), String> {
         .clone();
 
     let handle = rt.spawn(async move {
-        run_engine(db_path, tx).await;
+        run_engine(db_path, mode, tx).await;
     });
 
     if let Some(cell) = HANDLE.get() {
@@ -91,6 +98,14 @@ pub fn start(db_path: String) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub fn start(db_path: String) -> Result<(), String> {
+    spawn_engine(db_path, LinkMode::Qr)
+}
+
+pub fn start_pair_code(db_path: String, phone_number: String) -> Result<(), String> {
+    spawn_engine(db_path, LinkMode::PairCode(phone_number))
 }
 
 pub fn poll_event() -> Option<String> {
@@ -146,29 +161,47 @@ pub fn push_error(message: String) -> Result<(), String> {
         .map_err(|e| format!("cannot emit error event: {e}"))
 }
 
-async fn run_engine(db_path: String, tx: mpsc::Sender<EngineEvent>) {
+async fn run_engine(db_path: String, mode: LinkMode, tx: mpsc::Sender<EngineEvent>) {
     let client_slot: Arc<OnceLock<Arc<Client>>> = Arc::new(OnceLock::new());
 
-    if let Err(err) = run_engine_inner(db_path, tx.clone(), client_slot).await {
+    if let Err(err) = run_engine_inner(db_path, mode, tx.clone(), client_slot).await {
         let _ = tx.send(EngineEvent::Error(format!("engine stopped: {err}"))).await;
     }
 }
 
 async fn run_engine_inner(
     db_path: String,
+    mode: LinkMode,
     tx: mpsc::Sender<EngineEvent>,
     client_slot: Arc<OnceLock<Arc<Client>>>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let store = SqliteStore::open(&db_path).await?;
 
-    let bot = Bot::builder()
-        .with_backend(store)
+    let builder = Bot::builder().with_backend(store);
+    let builder = match mode {
+        LinkMode::Qr => builder,
+        LinkMode::PairCode(phone_number) => builder.with_pair_code(PairCodeOptions {
+            phone_number,
+            ..Default::default()
+        }),
+    };
+
+    let bot = builder
         .on_qr_code({
             let tx = tx.clone();
             move |code, _timeout| {
                 let tx = tx.clone();
                 async move {
                     let _ = tx.send(EngineEvent::Qr(code)).await;
+                }
+            }
+        })
+        .on_pair_code({
+            let tx = tx.clone();
+            move |code, _timeout| {
+                let tx = tx.clone();
+                async move {
+                    let _ = tx.send(EngineEvent::PairCode(code)).await;
                 }
             }
         })
@@ -231,6 +264,7 @@ async fn run_engine_inner(
 pub fn event_to_json(ev: &EngineEvent) -> String {
     match ev {
         EngineEvent::Qr(code) => serde_json::json!({ "QrCodeAvailable": code }).to_string(),
+        EngineEvent::PairCode(code) => serde_json::json!({ "PairCodeAvailable": code }).to_string(),
         EngineEvent::Connected => serde_json::json!({
             "PairSuccess": true,
             "ConnectionStateChanged": { "is_connected": true }
