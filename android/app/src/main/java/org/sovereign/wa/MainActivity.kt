@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 } else if (chats.isNotEmpty() || isConnected) {
                     Column {
                         if (!isConnected) {
-                            Text("Reconnecting…", style = MaterialTheme.typography.small)
+                            Text("Reconnecting…", style = MaterialTheme.typography.bodySmall)
                         }
                         ChatListScreen(
                             chats = chats,
