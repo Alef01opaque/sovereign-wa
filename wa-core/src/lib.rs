@@ -9,7 +9,7 @@ use jni::JNIEnv;
 
 mod engine;
 
-mod store;
+pub mod store;
 
 #[no_mangle]
 pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeInit(

@@ -112,6 +112,16 @@ fn open(db_path: &str, key_hex: &str) -> Result<Handle, String> {
         return Err("not a SQLCipher database (cipher_version unavailable)".to_string());
     }
 
+    // cipher_version is answered before the key is applied to a page. An
+    // existing file must be readable with this key, or we close and return Err
+    // rather than leaving a connection that can only write a new header.
+    if std::fs::metadata(db_path).map(|m| m.len() > 0).unwrap_or(false) {
+        if let Err(e) = exec(db, "SELECT count(*) FROM sqlite_master") {
+            unsafe { sqlite3_close(db) };
+            return Err(format!("store key rejected existing database: {e}"));
+        }
+    }
+
     exec(db, "PRAGMA temp_store = MEMORY").map_err(|e| format!("temp_store: {e}"))?;
     let _ = exec(db, "PRAGMA journal_mode = WAL");
     exec(db, "PRAGMA foreign_keys = ON").map_err(|e| format!("foreign_keys: {e}"))?;
@@ -179,7 +189,20 @@ fn int_col(stmt: *mut sqlite3_stmt, idx: c_int) -> i64 {
 
 fn bind_text(stmt: *mut sqlite3_stmt, idx: c_int, value: &str) -> Result<(), String> {
     let c = std::ffi::CString::new(value).map_err(|_| "nul in parameter")?;
-    unsafe { sqlite3_bind_text(stmt, idx, c.as_ptr(), -1, None) };
+    // TRANSIENT: the CString is dropped at the end of this function, so SQLite
+    // must copy the bytes now. A null destructor would read freed memory.
+    let rc = unsafe {
+        sqlite3_bind_text(
+            stmt,
+            idx,
+            c.as_ptr(),
+            -1,
+            std::mem::transmute(-1isize),
+        )
+    };
+    if rc != SQLITE_OK {
+        return Err("bind text failed".to_string());
+    }
     Ok(())
 }
 
@@ -265,7 +288,7 @@ pub fn ingest_history_sync(compressed: &[u8]) -> Result<(usize, usize), String> 
     let mut chat_count = 0usize;
     let mut message_count = 0usize;
 
-    with_db(|db| -> Result<(), String> {
+    let applied = with_db(|db| -> Result<(usize, usize), String> {
         exec(db, "BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
 
         for conv in sync.conversations.iter() {
@@ -277,12 +300,7 @@ pub fn ingest_history_sync(compressed: &[u8]) -> Result<(usize, usize), String> 
             let last_ts = conv.last_msg_timestamp.unwrap_or(0) as i64;
             let unread = conv.unread_count.unwrap_or(0) as i32;
 
-            let upsert = "INSERT INTO chats(chat_id, name, last_ts, unread, sync_state) VALUES(?,?,?,?,?
-                          ON CONFLICT(chat_id) DO UPDATE SET
-                            name = COALESCE(NULLIF(excluded.name, ''), chats.name),
-                            last_ts = MAX(chats.last_ts, excluded.last_ts),
-                            unread = CASE WHEN excluded.unread > chats.unread THEN excluded.unread ELSE chats.unread END,
-                            sync_state = CASE WHEN chats.sync_state = 'COMPLETE' THEN chats.sync_state ELSE excluded.sync_state END";
+            let upsert = "INSERT INTO chats(chat_id, name, last_ts, unread, sync_state) VALUES(?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET name = COALESCE(NULLIF(excluded.name, ''), chats.name), last_ts = MAX(chats.last_ts, excluded.last_ts), unread = CASE WHEN excluded.unread > chats.unread THEN excluded.unread ELSE chats.unread END, sync_state = CASE WHEN chats.sync_state = 'COMPLETE' THEN chats.sync_state ELSE excluded.sync_state END";
             let sql_c = std::ffi::CString::new(upsert).map_err(|_| "nul in sql")?;
             let mut stmt: *mut sqlite3_stmt = ptr::null_mut();
             if unsafe { sqlite3_prepare_v2(db, sql_c.as_ptr(), -1, &mut stmt, ptr::null_mut()) } != SQLITE_OK
@@ -346,10 +364,10 @@ pub fn ingest_history_sync(compressed: &[u8]) -> Result<(usize, usize), String> 
         }
 
         exec(db, "COMMIT").map_err(|e| format!("commit history: {e}"))?;
-        Ok(())
+        Ok((chat_count, message_count))
     })?;
 
-    Ok((chat_count, message_count))
+    Ok(applied)
 }
 
 fn bind_param_text(
