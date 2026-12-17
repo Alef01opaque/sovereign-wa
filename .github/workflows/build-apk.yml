@@ -103,20 +103,10 @@ jobs:
         run: |
           ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Generate Anonymous Keystore (Ghost Engineer Spec)
+      - name: Prepare Stable Release Keystore
         run: |
-          keytool -genkeypair \
-            -alias "release" \
-            -keyalg RSA \
-            -keysize 4096 \
-            -sigalg SHA256withRSA \
-            -dname "CN=Anonymous, OU=Release, O=Sovereign, C=ZZ" \
-            -validity 10000 \
-            -startdate "2024/01/01 00:00:00" \
-            -storetype PKCS12 \
-            -keystore release.keystore \
-            -storepass "sovereign_pass" \
-            -keypass "sovereign_pass"
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 --decode > release.p12
+          ls -l release.p12
 
       - name: Align and Sign APK (Scheme v2 & v3 Only)
         run: |
@@ -128,9 +118,10 @@ jobs:
           
           echo "Signing APK with Scheme v2 and v3..."
           ${BUILD_TOOLS_DIR}/apksigner sign \
-            --ks release.keystore \
+            --ks release.p12 \
             --ks-key-alias release \
-            --ks-pass pass:"sovereign_pass" \
+            --ks-pass pass:"${{ secrets.RELEASE_KEYSTORE_PASS }}" \
+            --key-pass pass:"${{ secrets.RELEASE_KEYSTORE_PASS }}" \
             --v1-signing-enabled false \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -140,12 +131,22 @@ jobs:
           echo "Verifying APK Signature..."
           ${BUILD_TOOLS_DIR}/apksigner verify --verbose sovereign-wa-release.apk
 
+          echo "Verifying signing certificate is the pinned stable key..."
+          ACTUAL_CERT=$(${BUILD_TOOLS_DIR}/apksigner verify --print-certs sovereign-wa-release.apk | grep -m1 "SHA-256" | awk '{print $NF}')
+          if [ "$ACTUAL_CERT" != "${{ vars.EXPECTED_CERT_SHA256 }}" ]; then
+            echo "ERROR: signing certificate mismatch - updates would break!"
+            echo "expected: ${{ vars.EXPECTED_CERT_SHA256 }}"
+            echo "actual:   $ACTUAL_CERT"
+            exit 1
+          fi
+          echo "SUCCESS: signing certificate is stable ($ACTUAL_CERT)"
+
           echo "Calculating SHA-256 Checksum..."
           sha256sum sovereign-wa-release.apk > sovereign-wa-release.apk.sha256
           cat sovereign-wa-release.apk.sha256
 
-          echo "Zeroizing temporary signing keys from runner memory..."
-          shred -u release.keystore || rm -f release.keystore
+          echo "Zeroizing temporary signing keystore from runner memory..."
+          shred -u release.p12 || rm -f release.p12
 
       - name: Upload Release Artifact
         uses: actions/upload-artifact@v4
