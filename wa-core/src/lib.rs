@@ -4,10 +4,12 @@
 //! a dedicated Tokio runtime, and Kotlin only ever polls a JSON event stream.
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
 mod engine;
+
+mod store;
 
 #[no_mangle]
 pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeInit(
@@ -125,6 +127,73 @@ pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeDisconne
 ) -> jboolean {
     engine::disconnect();
     JNI_TRUE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeInitStore(
+    mut env: JNIEnv,
+    _class: JClass,
+    db_path: JString,
+    key_hex: JString,
+) -> jboolean {
+    let db_path_str: String = match env.get_string(&db_path) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+    let key_str: String = match env.get_string(&key_hex) {
+        Ok(s) => s.into(),
+        Err(_) => return JNI_FALSE,
+    };
+
+    match engine::init_store(db_path_str, key_str) {
+        Ok(()) => JNI_TRUE,
+        Err(e) => {
+            log_error(&e);
+            JNI_FALSE
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeLoadChats(
+    mut env: JNIEnv,
+    _class: JClass,
+    limit: jint,
+) -> jstring {
+    match engine::load_chats(limit) {
+        Ok(json) => match env.new_string(&json) {
+            Ok(s) => s.into_raw(),
+            Err(_) => empty_string(&mut env),
+        },
+        Err(e) => {
+            log_error(&e);
+            empty_string(&mut env)
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_sovereign_wa_service_NativeBridge_nativeLoadMessages(
+    mut env: JNIEnv,
+    _class: JClass,
+    chat_id: JString,
+    limit: jint,
+) -> jstring {
+    let chat_str: String = match env.get_string(&chat_id) {
+        Ok(s) => s.into(),
+        Err(_) => return empty_string(&mut env),
+    };
+
+    match engine::load_messages(chat_str, limit) {
+        Ok(json) => match env.new_string(&json) {
+            Ok(s) => s.into_raw(),
+            Err(_) => empty_string(&mut env),
+        },
+        Err(e) => {
+            log_error(&e);
+            empty_string(&mut env)
+        }
+    }
 }
 
 fn empty_string(env: &mut JNIEnv) -> jstring {

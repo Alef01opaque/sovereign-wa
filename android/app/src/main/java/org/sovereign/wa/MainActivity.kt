@@ -1,6 +1,7 @@
 package org.sovereign.wa
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -25,6 +26,14 @@ class MainActivity : ComponentActivity() {
                 val pairCode by viewModel.pairCode.collectAsState()
                 val chats by viewModel.chats.collectAsState()
                 val messagesMap by viewModel.messages.collectAsState()
+                val errorMessage by viewModel.error.collectAsState()
+
+                LaunchedEffect(errorMessage) {
+                    errorMessage?.let {
+                        Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
+                        viewModel.clearError()
+                    }
+                }
 
                 var selectedChatJid by remember { mutableStateOf<String?>(null) }
 
@@ -47,8 +56,14 @@ class MainActivity : ComponentActivity() {
                 } else {
                     ChatListScreen(
                         chats = chats,
-                        onSelectChat = { jid -> selectedChatJid = jid },
-                        onNewChat = { jid -> selectedChatJid = jid }
+                        onSelectChat = { jid ->
+                            viewModel.loadMessagesFor(jid)
+                            selectedChatJid = jid
+                        },
+                        onNewChat = { jid ->
+                            viewModel.loadMessagesFor(jid)
+                            selectedChatJid = jid
+                        }
                     )
                 }
             }

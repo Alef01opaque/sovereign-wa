@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import org.json.JSONArray
+import org.sovereign.wa.crypto.StoreKeyManager
 import org.sovereign.wa.service.NativeBridge
 import org.sovereign.wa.service.WhatsAppSyncService
 
@@ -35,6 +37,9 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
 
     private val _qrCode = MutableStateFlow<String?>(null)
     val qrCode: StateFlow<String?> = _qrCode.asStateFlow()
@@ -71,8 +76,64 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
             application.startService(serviceIntent)
         }
 
-        // Check if existing session is already paired
-        _isConnected.value = NativeBridge.isConnected()
+        // Open the encrypted store and (re)connect: if a stored session exists the
+        // engine connects without a QR; otherwise it emits one.
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val storePath = "${app.filesDir.absolutePath}/sovereign_wa_local.db"
+            val keyHex = StoreKeyManager.ensureKey(app)
+            if (keyHex == null) {
+                _error.value = "Could not unlock local storage. Re-pairing is required."
+                return@launch
+            }
+            if (!NativeBridge.initStore(storePath, keyHex)) {
+                _error.value = "Could not open local storage."
+                return@launch
+            }
+            val dbPath = "${app.filesDir.absolutePath}/sovereign_wa.db"
+            if (!NativeBridge.startPairing(dbPath)) {
+                _error.value = "Could not start the engine."
+            }
+        }
+    }
+
+    fun refreshChats() {
+        val json = NativeBridge.loadChats(200)
+        if (json.isBlank()) return
+        val arr = JSONArray(json)
+        val list = (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            ChatSummary(
+                jid = o.getString("jid"),
+                name = o.optString("name", "").ifEmpty { o.getString("jid") },
+                lastMessage = "",
+                timestamp = o.optLong("last_ts", 0L),
+                unreadCount = o.optInt("unread", 0)
+            )
+        }
+        _chats.value = list
+    }
+
+    fun loadMessagesFor(jid: String) {
+        val json = NativeBridge.loadMessages(jid, 200)
+        if (json.isBlank()) return
+        val arr = JSONArray(json)
+        val list = (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            ChatMessage(
+                id = o.getString("id"),
+                text = o.optString("text", ""),
+                timestamp = o.optLong("ts", 0L),
+                isFromMe = o.optBoolean("is_from_me", false)
+            )
+        }
+        val map = _messages.value.toMutableMap()
+        map[jid] = list
+        _messages.value = map
+    }
+
+    fun clearError() {
+        _error.value = null
     }
 
     fun startPairing() {
@@ -123,6 +184,7 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
                 _isConnected.value = true
                 _qrCode.value = null
                 _pairCode.value = null
+                refreshChats()
             } else if (obj.has("ConnectionStateChanged")) {
                 val state = obj.getJSONObject("ConnectionStateChanged")
                 _isConnected.value = state.getBoolean("is_connected")

@@ -10,6 +10,8 @@ use tokio::sync::mpsc;
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 
+use crate::store;
+
 #[derive(Debug)]
 pub enum EngineEvent {
     Qr(String),
@@ -106,6 +108,64 @@ pub fn start(db_path: String) -> Result<(), String> {
 
 pub fn start_pair_code(db_path: String, phone_number: String) -> Result<(), String> {
     spawn_engine(db_path, LinkMode::PairCode(phone_number))
+}
+
+/// Open the encrypted local store. Called from Kotlin with the Keystore-wrapped
+/// (and now unwrapped) DB key before any engine start.
+pub fn init_store(db_path: String, key_hex: String) -> Result<(), String> {
+    store::init(&db_path, &key_hex)
+}
+
+pub fn load_chats(limit: i32) -> Result<String, String> {
+    let rows = store::load_chats(limit)?;
+    let value: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|c| {
+            serde_json::json!({
+                "jid": c.chat_id,
+                "name": c.name,
+                "last_ts": c.last_ts,
+                "unread": c.unread,
+                "sync_state": c.sync_state,
+            })
+        })
+        .collect();
+    serde_json::to_string(&value).map_err(|e| format!("json: {e}"))
+}
+
+pub fn load_messages(chat_id: String, limit: i32) -> Result<String, String> {
+    let rows = store::load_messages(&chat_id, limit)?;
+    let value: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.message_id,
+                "text": m.text,
+                "ts": m.ts,
+                "is_from_me": m.from_me,
+            })
+        })
+        .collect();
+    serde_json::to_string(&value).map_err(|e| format!("json: {e}"))
+}
+
+struct HistoryCapture;
+
+#[async_trait::async_trait]
+impl whatsapp_rust::HistorySyncCaptureHook for HistoryCapture {
+    async fn on_history_sync(
+        &self,
+        _client: std::sync::Arc<Client>,
+        _message_id: &str,
+        _sync_type: Option<waproto::whatsapp::message::HistorySyncType>,
+        compressed: &[u8],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        store::ingest_history_sync(compressed)
+            .map(|_| ())
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
+                Box::new(std::io::Error::new(std::io::ErrorKind::Other, e))
+            })
+    }
 }
 
 pub fn poll_event() -> Option<String> {
@@ -233,6 +293,8 @@ async fn run_engine_inner(
                     let jid = ctx.info.source.sender.to_string();
                     let text = ctx.message.text_content().unwrap_or_default().to_string();
                     let ts = now_millis();
+                    let msg_id = ctx.info.id.to_string();
+                    let _ = store::record_message(&jid, &msg_id, ts as i64, false, &text);
                     let _ = tx
                         .send(EngineEvent::Message {
                             id: ts.to_string(),
@@ -254,6 +316,7 @@ async fn run_engine_inner(
                 }
             }
         })
+        .with_history_sync_capture_hook_arc(Arc::new(HistoryCapture))
         .build()
         .await?;
 
