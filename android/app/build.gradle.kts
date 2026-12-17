@@ -12,8 +12,8 @@ android {
         applicationId = "org.sovereign.wa"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.1"
+        versionCode = 9
+        versionName = "1.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

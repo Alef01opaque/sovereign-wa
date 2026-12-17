@@ -219,8 +219,7 @@ pub fn record_message(
         exec(db, "BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
 
         let insert = "INSERT INTO messages(chat_id, message_id, ts, from_me, text) VALUES(?,?,?,?,?)
-                      ON CONFLICT(chat_id, message_id) DO UPDATE SET
-                        ts=excluded.ts, from_me=excluded.from_me, text=excluded.text";
+                      ON CONFLICT(chat_id, message_id) DO NOTHING";
         let sql_c = std::ffi::CString::new(insert).map_err(|_| "nul in sql")?;
         let mut stmt: *mut sqlite3_stmt = ptr::null_mut();
         if unsafe { sqlite3_prepare_v2(db, sql_c.as_ptr(), -1, &mut stmt, ptr::null_mut()) } != SQLITE_OK
@@ -241,8 +240,11 @@ pub fn record_message(
             let _ = exec(db, "ROLLBACK");
             return Err("message insert failed".to_string());
         }
+        // Only a brand-new row may raise the unread counter; replays of the
+        // same message id must not double-count it.
+        let inserted = unsafe { sqlite3_changes(db) } > 0;
 
-        let chat_sql = if from_me {
+        let chat_sql = if from_me || !inserted {
             "INSERT INTO chats(chat_id, name, last_ts, unread, sync_state) VALUES(?,NULL,?,0,'PENDING')
              ON CONFLICT(chat_id) DO UPDATE SET last_ts=MAX(chats.last_ts, excluded.last_ts)"
         } else {

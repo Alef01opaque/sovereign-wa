@@ -188,11 +188,14 @@ pub fn send_message(jid: &str, text: &str) -> Result<(), String> {
         let chat: Jid = jid
             .parse()
             .map_err(|e| format!("invalid jid '{jid}': {e}"))?;
-        client
+        let result = client
             .send_text(&chat, text)
             .await
-            .map(|_| ())
-            .map_err(|e| format!("send failed: {e}"))
+            .map_err(|e| format!("send failed: {e}"))?;
+        // Persist only after the server accepted the message, using its id.
+        let msg_id = result.message_id.to_string();
+        let _ = store::record_message(jid, &msg_id, now_millis() as i64, true, text);
+        Ok(())
     })
 }
 
@@ -222,7 +225,15 @@ pub fn push_error(message: String) -> Result<(), String> {
 }
 
 async fn run_engine(db_path: String, mode: LinkMode, tx: mpsc::Sender<EngineEvent>) {
-    let client_slot: Arc<OnceLock<Arc<Client>>> = Arc::new(OnceLock::new());
+    // Use the same client slot the event handler publishes to, so sends and
+    // the receive path share one live client.
+    let client_slot = match CLIENT.get().cloned() {
+        Some(slot) => slot,
+        None => {
+            let _ = tx.send(EngineEvent::Error("client slot not initialized".to_string())).await;
+            return;
+        }
+    };
 
     if let Err(err) = run_engine_inner(db_path, mode, tx.clone(), client_slot).await {
         let _ = tx.send(EngineEvent::Error(format!("engine stopped: {err}"))).await;
@@ -290,18 +301,22 @@ async fn run_engine_inner(
             move |ctx| {
                 let tx = tx.clone();
                 async move {
-                    let jid = ctx.info.source.sender.to_string();
-                    let text = ctx.message.text_content().unwrap_or_default().to_string();
-                    let ts = now_millis();
+                    // Chat thread (not the participant), server timestamp in
+                    // ms, and the protocol message id: the same keys history
+                    // ingest uses, so live and historical rows join.
+                    let jid = ctx.info.source.chat.to_string();
+                    let ts = ctx.info.timestamp.as_millis().max(0) as u64;
                     let msg_id = ctx.info.id.to_string();
-                    let _ = store::record_message(&jid, &msg_id, ts as i64, false, &text);
+                    let from_me = ctx.info.source.is_from_me;
+                    let text = ctx.message.text_content().unwrap_or_default().to_string();
+                    let _ = store::record_message(&jid, &msg_id, ts as i64, from_me, &text);
                     let _ = tx
                         .send(EngineEvent::Message {
-                            id: ts.to_string(),
+                            id: msg_id,
                             jid,
                             text,
                             ts,
-                            from_me: false,
+                            from_me,
                         })
                         .await;
                 }

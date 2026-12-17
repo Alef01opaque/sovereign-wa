@@ -5,7 +5,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import org.sovereign.wa.ui.screens.ChatDetailScreen
 import org.sovereign.wa.ui.screens.ChatListScreen
 import org.sovereign.wa.ui.screens.PairingScreen
@@ -37,14 +40,7 @@ class MainActivity : ComponentActivity() {
 
                 var selectedChatJid by remember { mutableStateOf<String?>(null) }
 
-                if (!isConnected) {
-                    PairingScreen(
-                        qrCode = qrCode,
-                        pairCode = pairCode,
-                        onStartPairing = { viewModel.startPairing() },
-                        onStartPairingCode = { phone -> viewModel.startPairingCode(phone) }
-                    )
-                } else if (selectedChatJid != null) {
+                if (selectedChatJid != null) {
                     val currentJid = selectedChatJid!!
                     val chatMessages = messagesMap[currentJid] ?: emptyList()
                     ChatDetailScreen(
@@ -53,17 +49,29 @@ class MainActivity : ComponentActivity() {
                         onSendMessage = { text -> viewModel.sendMessage(currentJid, text) },
                         onBack = { selectedChatJid = null }
                     )
-                } else {
-                    ChatListScreen(
-                        chats = chats,
-                        onSelectChat = { jid ->
-                            viewModel.loadMessagesFor(jid)
-                            selectedChatJid = jid
-                        },
-                        onNewChat = { jid ->
-                            viewModel.loadMessagesFor(jid)
-                            selectedChatJid = jid
+                } else if (chats.isNotEmpty() || isConnected) {
+                    Column {
+                        if (!isConnected) {
+                            Text("Reconnecting…", style = MaterialTheme.typography.small)
                         }
+                        ChatListScreen(
+                            chats = chats,
+                            onSelectChat = { jid ->
+                                viewModel.loadMessagesFor(jid)
+                                selectedChatJid = jid
+                            },
+                            onNewChat = { jid ->
+                                viewModel.loadMessagesFor(jid)
+                                selectedChatJid = jid
+                            }
+                        )
+                    }
+                } else {
+                    PairingScreen(
+                        qrCode = qrCode,
+                        pairCode = pairCode,
+                        onStartPairing = { viewModel.startPairing() },
+                        onStartPairingCode = { phone -> viewModel.startPairingCode(phone) }
                     )
                 }
             }

@@ -90,6 +90,7 @@ class WhatsAppViewModel(application: Application) : AndroidViewModel(application
                 _error.value = "Could not open local storage."
                 return@launch
             }
+            refreshChats()
             val dbPath = "${app.filesDir.absolutePath}/sovereign_wa.db"
             if (!NativeBridge.startPairing(dbPath)) {
                 _error.value = "Could not start the engine."
