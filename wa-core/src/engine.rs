@@ -305,16 +305,30 @@ async fn run_engine_inner(
                     // ms, and the protocol message id: the same keys history
                     // ingest uses, so live and historical rows join.
                     let jid = ctx.info.source.chat.to_string();
+                    let push_name = ctx.info.push_name.as_str().to_string();
+                    if !push_name.is_empty() {
+                        let _ = store::record_contact(&jid, &push_name);
+                    }
                     let ts = ctx.info.timestamp.as_millis().max(0) as u64;
                     let msg_id = ctx.info.id.to_string();
                     let from_me = ctx.info.source.is_from_me;
                     let text = match ctx.message.text_content() {
                         Some(t) if !t.trim().is_empty() => t.to_string(),
                         _ => {
-                            if ctx.message.image_message.as_option().is_some() {
-                                "📷 [Photo]".to_string()
-                            } else if ctx.message.video_message.as_option().is_some() {
-                                "🎥 [Video]".to_string()
+                            if let Some(img) = ctx.message.image_message.as_option() {
+                                let cap = img.caption.as_deref().unwrap_or("");
+                                if cap.is_empty() {
+                                    "📷 [Photo]".to_string()
+                                } else {
+                                    cap.to_string()
+                                }
+                            } else if let Some(vid) = ctx.message.video_message.as_option() {
+                                let cap = vid.caption.as_deref().unwrap_or("");
+                                if cap.is_empty() {
+                                    "🎥 [Video]".to_string()
+                                } else {
+                                    cap.to_string()
+                                }
                             } else if let Some(audio) = ctx.message.audio_message.as_option() {
                                 if audio.ptt.unwrap_or(false) {
                                     let sec = audio.seconds.unwrap_or(0);

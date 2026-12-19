@@ -128,6 +128,15 @@ fn open(db_path: &str, key_hex: &str) -> Result<Handle, String> {
 
     exec(
         db,
+        "CREATE TABLE IF NOT EXISTS contacts (
+            jid TEXT PRIMARY KEY,
+            name TEXT
+        )",
+    )
+    .map_err(|e| format!("create contacts: {e}"))?;
+
+    exec(
+        db,
         "CREATE TABLE IF NOT EXISTS chats (
             chat_id TEXT PRIMARY KEY,
             name TEXT,
@@ -208,6 +217,28 @@ fn bind_text(stmt: *mut sqlite3_stmt, idx: c_int, value: &str) -> Result<(), Str
 
 /// Insert or update a message and refresh the chat ordering/unread counters in
 /// one transaction. Idempotent on (chat_id, message_id).
+pub fn record_contact(chat_id: &str, push_name: &str) -> Result<(), String> {
+    with_db(|db| -> Result<(), String> {
+        let insert = "INSERT INTO contacts(jid, name) VALUES(?,?) ON CONFLICT(jid) DO UPDATE SET name=excluded.name";
+        let sql_c = std::ffi::CString::new(insert).map_err(|_| "nul in sql")?;
+        let mut stmt: *mut sqlite3_stmt = ptr::null_mut();
+        if unsafe { sqlite3_prepare_v2(db, sql_c.as_ptr(), -1, &mut stmt, ptr::null_mut()) } != SQLITE_OK
+        {
+            return Err("prepare contact insert failed".to_string());
+        }
+        bind_text(stmt, 1, chat_id)?;
+        bind_text(stmt, 2, push_name)?;
+        unsafe {
+            if sqlite3_step(stmt) != SQLITE_DONE {
+                sqlite3_finalize(stmt);
+                return Err("step contact insert failed".to_string());
+            }
+            sqlite3_finalize(stmt);
+        }
+        Ok(())
+    })
+}
+
 pub fn record_message(
     chat_id: &str,
     message_id: &str,
@@ -392,11 +423,11 @@ fn extract_text(info: &waproto::whatsapp::WebMessageInfo) -> String {
     }
     if let Some(image) = message.image_message.as_option() {
         let cap = image.caption.clone().unwrap_or_default();
-        return if cap.is_empty() { "📷 [Photo]".to_string() } else { format!("📷 [Photo]: {cap}") };
+        return if cap.is_empty() { "📷 [Photo]".to_string() } else { cap.to_string() };
     }
     if let Some(video) = message.video_message.as_option() {
         let cap = video.caption.clone().unwrap_or_default();
-        return if cap.is_empty() { "🎥 [Video]".to_string() } else { format!("🎥 [Video]: {cap}") };
+        return if cap.is_empty() { "🎥 [Video]".to_string() } else { cap.to_string() };
     }
     if let Some(audio) = message.audio_message.as_option() {
         let is_ptt = audio.ptt.unwrap_or(false);
